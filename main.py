@@ -266,26 +266,523 @@ def convert_to_bookmarks(spaces: dict, items: list) -> dict:
 def convert_bookmarks_to_html(bookmarks: dict) -> str:
     logging.info("Converting bookmarks to HTML...")
 
-    html_str: str = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
+    # Count total bookmarks and folders
+    def count_items(items: list) -> tuple[int, int]:
+        bookmark_count = 0
+        folder_count = 0
+        for item in items:
+            if item["type"] == "folder":
+                folder_count += 1
+                child_bookmarks, child_folders = count_items(item["children"])
+                bookmark_count += child_bookmarks
+                folder_count += child_folders
+            elif item["type"] == "bookmark":
+                bookmark_count += 1
+        return bookmark_count, folder_count
+
+    total_bookmarks, total_folders = count_items(bookmarks["bookmarks"])
+
+    # Convert bookmarks to JSON for JavaScript
+    import json
+    bookmarks_json = json.dumps(bookmarks["bookmarks"], ensure_ascii=False)
+
+    html_str = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arc Bookmarks - Interactive Explorer</title>
+    <style>
+        * {{
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }}
+
+        body {{
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }}
+
+        .container {{
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }}
+
+        .header {{
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }}
+
+        .header h1 {{
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            font-weight: 700;
+        }}
+
+        .stats {{
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin-top: 20px;
+            font-size: 0.95em;
+        }}
+
+        .stat {{
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }}
+
+        .stat-icon {{
+            font-size: 1.2em;
+        }}
+
+        .controls {{
+            padding: 20px 30px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #e0e0e0;
+        }}
+
+        .search-box {{
+            width: 100%;
+            padding: 12px 20px;
+            font-size: 16px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            transition: all 0.3s;
+        }}
+
+        .search-box:focus {{
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }}
+
+        .toolbar {{
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }}
+
+        .btn {{
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.3s;
+            background: white;
+            border: 1px solid #ddd;
+        }}
+
+        .btn:hover {{
+            background: #667eea;
+            color: white;
+            border-color: #667eea;
+        }}
+
+        .content {{
+            padding: 30px;
+            max-height: 70vh;
+            overflow-y: auto;
+        }}
+
+        .tree {{
+            list-style: none;
+        }}
+
+        .tree-item {{
+            margin: 5px 0;
+        }}
+
+        .folder {{
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 6px;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            user-select: none;
+        }}
+
+        .folder:hover {{
+            background: #f0f0f0;
+        }}
+
+        .folder-icon {{
+            font-size: 1.1em;
+            transition: transform 0.3s;
+            display: inline-block;
+        }}
+
+        .folder-icon.expanded {{
+            transform: rotate(90deg);
+        }}
+
+        .folder-title {{
+            font-weight: 600;
+            color: #333;
+        }}
+
+        .folder-count {{
+            color: #888;
+            font-size: 0.85em;
+            margin-left: auto;
+        }}
+
+        .children {{
+            margin-left: 25px;
+            display: none;
+            border-left: 2px solid #e0e0e0;
+            padding-left: 10px;
+        }}
+
+        .children.expanded {{
+            display: block;
+        }}
+
+        .bookmark {{
+            padding: 8px;
+            border-radius: 6px;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }}
+
+        .bookmark:hover {{
+            background: #f8f9ff;
+            transform: translateX(5px);
+        }}
+
+        .bookmark-icon {{
+            font-size: 1em;
+            color: #667eea;
+        }}
+
+        .bookmark-link {{
+            color: #333;
+            text-decoration: none;
+            flex: 1;
+        }}
+
+        .bookmark-link:hover {{
+            color: #667eea;
+            text-decoration: underline;
+        }}
+
+        .bookmark-url {{
+            font-size: 0.75em;
+            color: #888;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            max-width: 300px;
+        }}
+
+        .hidden {{
+            display: none !important;
+        }}
+
+        .no-results {{
+            text-align: center;
+            padding: 40px;
+            color: #888;
+            font-size: 1.1em;
+        }}
+
+        .highlight {{
+            background-color: #ffeb3b;
+            padding: 2px 4px;
+            border-radius: 3px;
+        }}
+
+        ::-webkit-scrollbar {{
+            width: 10px;
+        }}
+
+        ::-webkit-scrollbar-track {{
+            background: #f1f1f1;
+        }}
+
+        ::-webkit-scrollbar-thumb {{
+            background: #888;
+            border-radius: 5px;
+        }}
+
+        ::-webkit-scrollbar-thumb:hover {{
+            background: #555;
+        }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📚 Arc Bookmarks Explorer</h1>
+            <div class="stats">
+                <div class="stat">
+                    <span class="stat-icon">📁</span>
+                    <span><strong>{total_folders}</strong> Folders</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-icon">🔖</span>
+                    <span><strong>{total_bookmarks}</strong> Bookmarks</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <input type="text" id="searchBox" class="search-box" placeholder="🔍 Search bookmarks and folders...">
+            <div class="toolbar">
+                <button class="btn" id="expandAll">Expand All</button>
+                <button class="btn" id="collapseAll">Collapse All</button>
+                <button class="btn" id="exportClassic">Export Classic Format</button>
+            </div>
+        </div>
+
+        <div class="content">
+            <ul class="tree" id="bookmarkTree"></ul>
+            <div class="no-results hidden" id="noResults">No bookmarks found matching your search.</div>
+        </div>
+    </div>
+
+    <script>
+        const bookmarksData = {bookmarks_json};
+        let searchTerm = '';
+
+        function escapeHtml(text) {{
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }}
+
+        function highlightText(text, search) {{
+            if (!search) return escapeHtml(text);
+            const regex = new RegExp(`(${{search.replace(/[.*+?^${{}}()|[\\]\\\\]/g, '\\\\$&')}})`, 'gi');
+            return escapeHtml(text).replace(regex, '<span class="highlight">$1</span>');
+        }}
+
+        function countItems(items) {{
+            let count = 0;
+            items.forEach(item => {{
+                if (item.type === 'bookmark') {{
+                    count++;
+                }} else if (item.type === 'folder') {{
+                    count += countItems(item.children);
+                }}
+            }});
+            return count;
+        }}
+
+        function matchesSearch(item, search) {{
+            if (!search) return true;
+            const searchLower = search.toLowerCase();
+
+            if (item.title && item.title.toLowerCase().includes(searchLower)) {{
+                return true;
+            }}
+
+            if (item.type === 'bookmark' && item.url && item.url.toLowerCase().includes(searchLower)) {{
+                return true;
+            }}
+
+            if (item.type === 'folder' && item.children) {{
+                return item.children.some(child => matchesSearch(child, search));
+            }}
+
+            return false;
+        }}
+
+        function renderBookmark(bookmark) {{
+            const li = document.createElement('li');
+            li.className = 'tree-item bookmark';
+
+            const icon = document.createElement('span');
+            icon.className = 'bookmark-icon';
+            icon.textContent = '🔖';
+
+            const link = document.createElement('a');
+            link.className = 'bookmark-link';
+            link.href = bookmark.url;
+            link.target = '_blank';
+            link.innerHTML = highlightText(bookmark.title || 'Untitled', searchTerm);
+
+            const url = document.createElement('span');
+            url.className = 'bookmark-url';
+            url.textContent = bookmark.url;
+
+            li.appendChild(icon);
+            li.appendChild(link);
+            li.appendChild(url);
+
+            if (!matchesSearch(bookmark, searchTerm)) {{
+                li.classList.add('hidden');
+            }}
+
+            return li;
+        }}
+
+        function renderFolder(folder) {{
+            const li = document.createElement('li');
+            li.className = 'tree-item';
+
+            const folderDiv = document.createElement('div');
+            folderDiv.className = 'folder';
+
+            const icon = document.createElement('span');
+            icon.className = 'folder-icon';
+            icon.textContent = '▶';
+
+            const title = document.createElement('span');
+            title.className = 'folder-title';
+            title.innerHTML = highlightText(folder.title, searchTerm);
+
+            const count = document.createElement('span');
+            count.className = 'folder-count';
+            const itemCount = countItems(folder.children);
+            count.textContent = `(${{itemCount}})`;
+
+            folderDiv.appendChild(icon);
+            folderDiv.appendChild(title);
+            folderDiv.appendChild(count);
+
+            const childrenUl = document.createElement('ul');
+            childrenUl.className = 'children';
+
+            folder.children.forEach(child => {{
+                if (child.type === 'folder') {{
+                    childrenUl.appendChild(renderFolder(child));
+                }} else if (child.type === 'bookmark') {{
+                    childrenUl.appendChild(renderBookmark(child));
+                }}
+            }});
+
+            folderDiv.addEventListener('click', (e) => {{
+                e.stopPropagation();
+                icon.classList.toggle('expanded');
+                childrenUl.classList.toggle('expanded');
+            }});
+
+            li.appendChild(folderDiv);
+            li.appendChild(childrenUl);
+
+            if (!matchesSearch(folder, searchTerm)) {{
+                li.classList.add('hidden');
+            }}
+
+            return li;
+        }}
+
+        function renderTree() {{
+            const tree = document.getElementById('bookmarkTree');
+            const noResults = document.getElementById('noResults');
+            tree.innerHTML = '';
+
+            let hasResults = false;
+            bookmarksData.forEach(item => {{
+                if (item.type === 'folder') {{
+                    const folderElement = renderFolder(item);
+                    tree.appendChild(folderElement);
+                    if (!folderElement.classList.contains('hidden')) {{
+                        hasResults = true;
+                    }}
+                }} else if (item.type === 'bookmark') {{
+                    const bookmarkElement = renderBookmark(item);
+                    tree.appendChild(bookmarkElement);
+                    if (!bookmarkElement.classList.contains('hidden')) {{
+                        hasResults = true;
+                    }}
+                }}
+            }});
+
+            tree.classList.toggle('hidden', !hasResults);
+            noResults.classList.toggle('hidden', hasResults);
+        }}
+
+        function expandAll() {{
+            document.querySelectorAll('.folder-icon').forEach(icon => {{
+                icon.classList.add('expanded');
+            }});
+            document.querySelectorAll('.children').forEach(children => {{
+                children.classList.add('expanded');
+            }});
+        }}
+
+        function collapseAll() {{
+            document.querySelectorAll('.folder-icon').forEach(icon => {{
+                icon.classList.remove('expanded');
+            }});
+            document.querySelectorAll('.children').forEach(children => {{
+                children.classList.remove('expanded');
+            }});
+        }}
+
+        function exportClassicFormat() {{
+            const classicHtml = generateClassicHtml(bookmarksData);
+            const blob = new Blob([classicHtml], {{ type: 'text/html' }});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'arc_bookmarks_classic.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }}
+
+        function generateClassicHtml(items) {{
+            let html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
 <TITLE>Bookmarks</TITLE>
 <H1>Bookmarks</H1>
-<DL><p>"""
+<DL><p>`;
 
-    def traverse_dict(d: dict, html_str: str, level: int) -> str:
-        indent: str = "\t" * level
-        for item in d:
-            if item["type"] == "folder":
-                html_str += f'\n{indent}<DT><H3>{item["title"]}</H3>'
-                html_str += f"\n{indent}<DL><p>"
-                html_str = traverse_dict(item["children"], html_str, level + 1)
-                html_str += f"\n{indent}</DL><p>"
-            elif item["type"] == "bookmark":
-                html_str += f'\n{indent}<DT><A HREF="{item["url"]}">{item["title"]}</A>'
-        return html_str
+            function traverse(items, level) {{
+                const indent = '\\t'.repeat(level);
+                items.forEach(item => {{
+                    if (item.type === 'folder') {{
+                        html += `\\n${{indent}}<DT><H3>${{escapeHtml(item.title)}}</H3>`;
+                        html += `\\n${{indent}}<DL><p>`;
+                        traverse(item.children, level + 1);
+                        html += `\\n${{indent}}</DL><p>`;
+                    }} else if (item.type === 'bookmark') {{
+                        html += `\\n${{indent}}<DT><A HREF="${{escapeHtml(item.url)}}">${{escapeHtml(item.title)}}</A>`;
+                    }}
+                }});
+            }}
 
-    html_str = traverse_dict(bookmarks["bookmarks"], html_str, 1)
-    html_str += "\n</DL><p>"
+            traverse(items, 1);
+            html += '\\n</DL><p>';
+            return html;
+        }}
+
+        document.getElementById('searchBox').addEventListener('input', (e) => {{
+            searchTerm = e.target.value;
+            renderTree();
+            if (searchTerm) {{
+                expandAll();
+            }}
+        }});
+
+        document.getElementById('expandAll').addEventListener('click', expandAll);
+        document.getElementById('collapseAll').addEventListener('click', collapseAll);
+        document.getElementById('exportClassic').addEventListener('click', exportClassicFormat);
+
+        renderTree();
+    </script>
+</body>
+</html>"""
 
     logging.debug("HTML converted.")
 
